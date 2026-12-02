@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeachBot</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --muted:#6b7686; --accent:#2f6fed; --line:#e2e6ec; --me:#e8f0ff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12161c; --card:#1a2029; --ink:#e7ebf1; --muted:#93a0b2; --accent:#6b9bff; --line:#2a323e; --me:#22344f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 720px; margin: 0 auto; padding: 16px; height: 100vh; display:flex; flex-direction:column; gap:12px; }
+  h1 { font-size: 1.25rem; margin: 4px 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .setup { display:grid; grid-template-columns: 1fr 1fr 1fr auto; gap:8px; }
+  @media (max-width:600px){ .setup { grid-template-columns: 1fr; } }
+  input, select, button, textarea { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  button { background:var(--accent); color:#fff; border:0; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  #log { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:10px; }
+  .msg { padding:10px 12px; border-radius:12px; max-width:85%; white-space:pre-wrap; word-wrap:break-word; }
+  .bot { background:var(--card); border:1px solid var(--line); align-self:flex-start; }
+  .me { background:var(--me); align-self:flex-end; }
+  .note { color:var(--muted); font-size:.875rem; text-align:center; }
+  form.send { display:flex; gap:8px; }
+  form.send input { flex:1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎓 TeachBot</h1>
+  <div class="card setup">
+    <input id="subject" placeholder="What do you want to learn?" value="Python basics" aria-label="Subject">
+    <select id="level" aria-label="Level"></select>
+    <select id="mode" aria-label="Teaching style"></select>
+    <button id="start">Start</button>
+  </div>
+  <div id="log" class="card" aria-live="polite"><div class="note">Pick a topic and press Start.</div></div>
+  <form class="send" id="form">
+    <input id="text" placeholder="Type your answer or question…" autocomplete="off" disabled aria-label="Message">
+    <button id="go" disabled>Send</button>
+  </form>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let sid = null;
+
+function add(cls, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  d.textContent = text;          // textContent: never inject model output as HTML
+  $("log").appendChild(d);
+  $("log").scrollTop = $("log").scrollHeight;
+  return d;
+}
+function enable(on) { $("text").disabled = !on; $("go").disabled = !on; if (on) $("text").focus(); }
+
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET",
+    headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || r.statusText);
+  return data;
+}
+
+(async () => {
+  const o = await api("/api/options");
+  o.levels.forEach(v => $("level").add(new Option(v, v)));
+  o.modes.forEach(v => $("mode").add(new Option(v, v)));
+})();
+
+$("start").onclick = async () => {
+  try {
+    const s = await api("/api/start", { subject: $("subject").value, level: $("level").value, mode: $("mode").value });
+    sid = s.session_id;
+    $("log").replaceChildren();
+    add("note", `Session started: ${s.subject} (${s.level}, ${s.mode})`);
+    enable(true);
+    await send("Hi! I'd like to start learning.");
+  } catch (e) { add("note", "Error: " + e.message); }
+};
+
+async function send(text, showMine = false) {
+  if (showMine) add("me", text);
+  enable(false);
+  const wait = add("bot", "…");
+  try {
+    const r = await api("/api/chat", { session_id: sid, message: text });
+    wait.textContent = r.reply;
+  } catch (e) { wait.textContent = "Error: " + e.message; }
+  enable(true);
+}
+
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const t = $("text").value.trim();
+  if (!t || !sid) return;
+  $("text").value = "";
+  send(t, true);
+};
+</script>
+</body>
+</html>

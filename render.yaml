@@ -1,0 +1,12 @@
+# Render Blueprint: one-click deploy from GitHub. See docs/DEPLOYMENT.md.
+services:
+  - type: web
+    name: teachbot
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false   # you will be prompted for it in the Render dashboard
+      - key: TEACHBOT_MODEL
+        value: claude-sonnet-5-5
